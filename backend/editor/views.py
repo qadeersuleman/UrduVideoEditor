@@ -262,7 +262,10 @@ def remove_background(request):
             for chunk in bg_file.chunks():
                 out.write(chunk)
 
+    bg_mode = request.POST.get("bg_mode", "transparent")
     bg_color = request.POST.get("bg_color", "#0d0e14")
+    if bg_path:
+        bg_mode = "photo"
     src_video = p.get("orig_path", p["path"])
     jid = uuid.uuid4().hex
 
@@ -277,57 +280,101 @@ def remove_background(request):
         w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
         h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
         fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-        # Ensure even dimensions for libx264 yuv420p
         out_w = w - (w % 2)
         out_h = h - (h % 2)
 
-        if bg_path:
-            bg_bgr = fit_bg_image(bg_path, out_w, out_h).astype(np.float32)
+        is_transparent = bg_mode == "transparent"
+
+        if not is_transparent:
+            if bg_path:
+                bg_bgr = fit_bg_image(bg_path, out_w, out_h).astype(np.float32)
+            else:
+                b, g, r = hex_to_bgr(bg_color)
+                bg_bgr = np.full((out_h, out_w, 3), (b, g, r), dtype=np.float32)
+
+        if is_transparent:
+            out_name = f"bg_transparent_{uuid.uuid4().hex[:6]}.webm"
+            out_path = folder / out_name
+            cmd = [
+                "ffmpeg",
+                "-y",
+                "-f",
+                "rawvideo",
+                "-vcodec",
+                "rawvideo",
+                "-pix_fmt",
+                "bgra",
+                "-s",
+                f"{out_w}x{out_h}",
+                "-r",
+                str(fps),
+                "-i",
+                "-",
+                "-i",
+                src_video,
+                "-map",
+                "0:v:0",
+                "-map",
+                "1:a?",
+                "-c:v",
+                "libvpx-vp9",
+                "-pix_fmt",
+                "yuva420p",
+                "-b:v",
+                "2M",
+                "-deadline",
+                "realtime",
+                "-cpu-used",
+                "4",
+                "-c:a",
+                "libopus",
+                "-b:a",
+                "128k",
+                "-shortest",
+                str(out_path),
+            ]
         else:
-            b, g, r = hex_to_bgr(bg_color)
-            bg_bgr = np.full((out_h, out_w, 3), (b, g, r), dtype=np.float32)
+            out_name = f"bg_removed_{uuid.uuid4().hex[:6]}.mp4"
+            out_path = folder / out_name
+            cmd = [
+                "ffmpeg",
+                "-y",
+                "-f",
+                "rawvideo",
+                "-vcodec",
+                "rawvideo",
+                "-pix_fmt",
+                "bgr24",
+                "-s",
+                f"{out_w}x{out_h}",
+                "-r",
+                str(fps),
+                "-i",
+                "-",
+                "-i",
+                src_video,
+                "-map",
+                "0:v:0",
+                "-map",
+                "1:a?",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "22",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "192k",
+                "-shortest",
+                "-movflags",
+                "+faststart",
+                str(out_path),
+            ]
 
-        out_name = f"bg_removed_{uuid.uuid4().hex[:6]}.mp4"
-        out_path = folder / out_name
-
-        cmd = [
-            "ffmpeg",
-            "-y",
-            "-f",
-            "rawvideo",
-            "-vcodec",
-            "rawvideo",
-            "-pix_fmt",
-            "bgr24",
-            "-s",
-            f"{out_w}x{out_h}",
-            "-r",
-            str(fps),
-            "-i",
-            "-",
-            "-i",
-            src_video,
-            "-map",
-            "0:v:0",
-            "-map",
-            "1:a?",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "veryfast",
-            "-crf",
-            "22",
-            "-pix_fmt",
-            "yuv420p",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "192k",
-            "-shortest",
-            "-movflags",
-            "+faststart",
-            str(out_path),
-        ]
         proc = subprocess.Popen(
             cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
         )
@@ -345,9 +392,13 @@ def remove_background(request):
                 if mask.ndim == 3:
                     mask = mask[:, :, 0]
                 mask = cv2.GaussianBlur(mask, (3, 3), 0)
-                alpha = (mask.astype(np.float32) / 255.0)[:, :, None]
-                comp = frame.astype(np.float32) * alpha + bg_bgr * (1.0 - alpha)
-                proc.stdin.write(np.clip(comp, 0, 255).astype(np.uint8).tobytes())
+                if is_transparent:
+                    bgra = np.dstack([frame, mask]).astype(np.uint8)
+                    proc.stdin.write(bgra.tobytes())
+                else:
+                    alpha = (mask.astype(np.float32) / 255.0)[:, :, None]
+                    comp = frame.astype(np.float32) * alpha + bg_bgr * (1.0 - alpha)
+                    proc.stdin.write(np.clip(comp, 0, 255).astype(np.uint8).tobytes())
         finally:
             cap.release()
             if proc.stdin:
@@ -358,7 +409,10 @@ def remove_background(request):
             raise RuntimeError(stderr.decode("utf-8", errors="ignore")[-2000:])
 
         p["path"] = str(out_path)
-        return {"video_url": f"/media/{folder.name}/{out_name}"}
+        return {
+            "video_url": f"/media/{folder.name}/{out_name}",
+            "transparent": is_transparent,
+        }
 
     threading.Thread(target=background, args=(jid, work), daemon=True).start()
     return JsonResponse({"job_id": jid})

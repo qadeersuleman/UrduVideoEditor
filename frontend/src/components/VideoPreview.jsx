@@ -7,8 +7,17 @@ import {
   Scissors,
   Volume2,
   VolumeX,
+  Loader2,
+  Film,
 } from "lucide-react";
 import { FONT_FAMILIES } from "../captionStyles";
+
+const BUSY_LABELS = {
+  upload: "Uploading video…",
+  transcribe: "Generating Urdu AI captions…",
+  "remove-bg": "Removing video background with AI…",
+  render: "Rendering final MP4…",
+};
 
 export default function VideoPreview({
   project,
@@ -26,6 +35,7 @@ export default function VideoPreview({
   captionStyle,
   onSplitAtPlayhead,
   formatTime,
+  busy,
 }) {
   const videoRef = useRef(null);
   const bgAudioRefs = useRef({});
@@ -175,11 +185,36 @@ export default function VideoPreview({
   return (
     <div className="card p-3">
       <div className="d-flex justify-content-between align-items-center">
-        <b>Video preview</b>
+        <b className="d-flex align-items-center gap-2">
+          <Film size={16} className="text-purple-icon" />
+          <span>Video preview</span>
+        </b>
         <small className="muted">{project?.name || "No video loaded"}</small>
       </div>
 
-      <div className="preview mt-3 position-relative">
+      <div
+        className={`preview mt-3 position-relative ${
+          project?.transparent ? "preview-transparent" : ""
+        }`}
+      >
+        {busy && (
+          <div className="processing-overlay">
+            <div className="processing-ring">
+              <Loader2 size={24} className="spin" />
+            </div>
+            <div>
+              <div className="fw-semibold">
+                {BUSY_LABELS[busy] || "Processing…"}
+              </div>
+              <small className="muted">
+                Running locally on your machine — please wait
+              </small>
+            </div>
+            <div className="processing-bar">
+              <div className="processing-bar-fill" />
+            </div>
+          </div>
+        )}
         {project ? (
           <>
             <video

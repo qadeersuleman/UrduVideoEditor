@@ -1,4 +1,17 @@
 import { useMemo, useState } from "react";
+import {
+  Loader2,
+  Upload,
+  Sparkles,
+  Wand2,
+  RotateCcw,
+  Download,
+  Palette,
+  FileText,
+  CheckCircle2,
+  AlertCircle,
+  FolderUp,
+} from "lucide-react";
 import VideoPreview from "./components/VideoPreview";
 import Timeline from "./components/Timeline";
 import { DEFAULT_CAPTION_STYLES, FONT_FAMILIES } from "./captionStyles";
@@ -22,6 +35,7 @@ export default function App() {
 
   const [busy, setBusy] = useState("");
   const [audioBusy, setAudioBusy] = useState(false);
+  const [bgMode, setBgMode] = useState("transparent");
   const [bgImage, setBgImage] = useState(null);
   const [bgColor, setBgColor] = useState("#0d0e14");
   const [bgApplied, setBgApplied] = useState(false);
@@ -233,11 +247,22 @@ export default function App() {
     try {
       const f = new FormData();
       f.append("project_id", project.project_id);
-      f.append("bg_color", bgColor);
+      f.append("bg_mode", bgImage ? "photo" : bgMode);
+      if (bgMode === "color" && !bgImage) {
+        f.append("bg_color", bgColor);
+      }
       if (bgImage) f.append("bg_image", bgImage);
       const d = await api(API + "/remove-bg/", { method: "POST", body: f });
       poll(d.job_id, (r) => {
-        setProject((p) => (p ? { ...p, video_url: r.video_url } : p));
+        setProject((p) =>
+          p
+            ? {
+                ...p,
+                video_url: r.video_url,
+                transparent: !!r.transparent,
+              }
+            : p
+        );
         setBgApplied(true);
       });
     } catch (e) {
@@ -254,7 +279,9 @@ export default function App() {
       f.append("project_id", project.project_id);
       f.append("restore", "true");
       const d = await api(API + "/remove-bg/", { method: "POST", body: f });
-      setProject((p) => (p ? { ...p, video_url: d.video_url } : p));
+      setProject((p) =>
+        p ? { ...p, video_url: d.video_url, transparent: false } : p
+      );
       setBgApplied(false);
     } catch (e) {
       setError(e.message);
@@ -410,15 +437,31 @@ export default function App() {
 
   return (
     <main className="container py-4">
-      <header className="d-flex justify-content-between align-items-center mb-4">
+      <header className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
         <div>
           <small className="text-purple">LOCAL AI VIDEO WORKSPACE</small>
           <h2>✦ Qadeer AI Studio</h2>
           <p className="muted mb-0">
-            Multi-track video editor with Urdu AI captions
+            Multi-track video editor with Urdu AI captions & BG remover
           </p>
         </div>
-        <span className="badge text-bg-success">FREE · LOCAL AI</span>
+        <div className="d-flex align-items-center gap-2">
+          {busy && (
+            <span className="status-pill">
+              <Loader2 size={14} className="spin" />
+              <span>
+                {busy === "remove-bg"
+                  ? "Removing BG…"
+                  : busy === "transcribe"
+                  ? "Transcribing…"
+                  : busy === "render"
+                  ? "Rendering…"
+                  : "Uploading…"}
+              </span>
+            </span>
+          )}
+          <span className="badge text-bg-success">FREE · LOCAL AI</span>
+        </div>
       </header>
 
       <div className="row g-3">
@@ -439,12 +482,16 @@ export default function App() {
             captionStyle={captionStyle}
             onSplitAtPlayhead={handleSplitAtPlayhead}
             formatTime={formatTime}
+            busy={busy}
           />
         </section>
 
         <aside className="col-lg-4">
           <div className="card p-3 h-100">
-            <b>Import media</b>
+            <b className="d-flex align-items-center gap-2">
+              <FolderUp size={15} className="text-purple-icon" />
+              <span>Import media</span>
+            </b>
             <p className="muted small mt-1 mb-2">
               MP4, MOV, WebM, MKV · maximum 1 GB
             </p>
@@ -455,43 +502,81 @@ export default function App() {
               onChange={(e) => setFile(e.target.files[0])}
             />
             <button
-              className="btn btn-purple w-100"
+              className="btn btn-purple w-100 d-flex align-items-center justify-content-center gap-2"
               disabled={!file || !!busy}
               onClick={upload}
             >
-              {busy === "upload" ? "Uploading…" : "Upload video"}
+              {busy === "upload" ? (
+                <Loader2 size={15} className="spin" />
+              ) : (
+                <Upload size={15} />
+              )}
+              <span>{busy === "upload" ? "Uploading…" : "Upload video"}</span>
             </button>
 
             <hr />
-            <b>AI tools</b>
+            <b className="d-flex align-items-center gap-2">
+              <Sparkles size={15} className="text-purple-icon" />
+              <span>AI tools</span>
+            </b>
             <p className="muted small mt-1 mb-2">
               Whisper speech recognition runs on your computer.
             </p>
             <button
-              className="btn btn-outline-light w-100"
+              className="btn btn-outline-light w-100 d-flex align-items-center justify-content-center gap-2"
               disabled={!project || !!busy}
               onClick={() => transcribe()}
             >
-              ✧ Generate Urdu captions
+              {busy === "transcribe" ? (
+                <Loader2 size={15} className="spin" />
+              ) : (
+                <Sparkles size={15} />
+              )}
+              <span>
+                {busy === "transcribe"
+                  ? "Generating captions…"
+                  : "Generate Urdu captions"}
+              </span>
             </button>
 
             <hr />
-            <b>AI Background Remover</b>
+            <b className="d-flex align-items-center gap-2">
+              <Wand2 size={15} className="text-purple-icon" />
+              <span>AI Background Remover</span>
+            </b>
             <p className="muted small mt-1 mb-2">
-              Remove video background & replace with your photo or color.
+              Make video transparent, or replace BG with a photo or color.
             </p>
             <label className="small d-block mb-2">
-              Background photo (optional)
-              <input
-                className="form-control form-control-sm mt-1"
-                type="file"
-                accept="image/*"
-                onChange={(e) => setBgImage(e.target.files[0] || null)}
-              />
+              Background mode
+              <select
+                className="form-select form-select-sm mt-1"
+                value={bgMode}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setBgMode(val);
+                  if (val !== "photo") setBgImage(null);
+                }}
+              >
+                <option value="transparent">Transparent (No BG · WebM)</option>
+                <option value="photo">Custom Photo</option>
+                <option value="color">Solid Color</option>
+              </select>
             </label>
-            {!bgImage && (
+            {bgMode === "photo" && (
+              <label className="small d-block mb-2">
+                Upload background photo
+                <input
+                  className="form-control form-control-sm mt-1"
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => setBgImage(e.target.files[0] || null)}
+                />
+              </label>
+            )}
+            {bgMode === "color" && (
               <div className="d-flex align-items-center justify-content-between mb-2">
-                <span className="small muted">Or solid color:</span>
+                <span className="small muted">Pick solid color:</span>
                 <input
                   type="color"
                   className="form-control form-control-color"
@@ -503,27 +588,46 @@ export default function App() {
             )}
             <div className="d-flex gap-2">
               <button
-                className="btn btn-sm btn-purple flex-grow-1"
-                disabled={!project || !!busy}
+                className="btn btn-sm btn-purple flex-grow-1 d-flex align-items-center justify-content-center gap-2"
+                disabled={!project || !!busy || (bgMode === "photo" && !bgImage)}
                 onClick={removeBg}
               >
-                {busy === "remove-bg"
-                  ? "Removing BG…"
-                  : bgImage
-                  ? "✦ Remove BG & Apply Photo"
-                  : "✦ Remove Background"}
+                {busy === "remove-bg" ? (
+                  <Loader2 size={14} className="spin" />
+                ) : (
+                  <Wand2 size={14} />
+                )}
+                <span>
+                  {busy === "remove-bg"
+                    ? "Removing BG…"
+                    : bgMode === "photo"
+                    ? "Remove BG & Apply Photo"
+                    : bgMode === "color"
+                    ? "Remove BG & Apply Color"
+                    : "Remove BG (Transparent)"}
+                </span>
               </button>
               {bgApplied && (
                 <button
-                  className="btn btn-sm btn-outline-secondary"
+                  className="btn btn-sm btn-outline-secondary d-flex align-items-center justify-content-center"
                   disabled={!!busy}
                   onClick={restoreBg}
                   title="Restore original video"
                 >
-                  ↺
+                  <RotateCcw size={14} />
                 </button>
               )}
             </div>
+            {project?.transparent && (
+              <a
+                className="btn btn-sm btn-outline-success w-100 mt-2 d-flex align-items-center justify-content-center gap-2 fade-in"
+                href={MEDIA + project.video_url}
+                download="transparent-video.webm"
+              >
+                <Download size={14} />
+                <span>Download Transparent WebM</span>
+              </a>
+            )}
 
             {/* Selected clip inspector */}
             {selectedAudioClip && (
@@ -625,7 +729,10 @@ export default function App() {
       {/* Real-time caption styling + Export */}
       <section className="card p-3 mt-3">
         <div className="d-flex justify-content-between align-items-center">
-          <b>Real-time caption styling & Export</b>
+          <b className="d-flex align-items-center gap-2">
+            <Palette size={16} className="text-purple-icon" />
+            <span>Real-time caption styling & Export</span>
+          </b>
           <small className="muted">Changes preview live on video</small>
         </div>
         <div className="row g-3 mt-1 align-items-end">
@@ -790,19 +897,27 @@ export default function App() {
         </div>
 
         <button
-          className="btn btn-purple mt-3"
+          className="btn btn-purple mt-3 d-inline-flex align-items-center justify-content-center gap-2"
           disabled={!project || !videoClips.length || !!busy}
           onClick={render}
         >
-          {busy === "render" ? "Rendering…" : "Render final MP4"}
+          {busy === "render" ? (
+            <Loader2 size={15} className="spin" />
+          ) : (
+            <Download size={15} />
+          )}
+          <span>{busy === "render" ? "Rendering…" : "Render final MP4"}</span>
         </button>
 
         {download && (
-          <div className="alert alert-success mt-3 mb-0">
-            Video ready ·{" "}
-            <a href={download} download="qadeer-ai-studio.mp4">
-              Download MP4
-            </a>
+          <div className="alert alert-success mt-3 mb-0 d-flex align-items-center gap-2 fade-in">
+            <CheckCircle2 size={16} />
+            <span>
+              Video ready ·{" "}
+              <a href={download} download="qadeer-ai-studio.mp4">
+                Download MP4
+              </a>
+            </span>
           </div>
         )}
       </section>
@@ -810,7 +925,10 @@ export default function App() {
       {/* Transcript quick-edit list */}
       <section className="card p-3 mt-3">
         <div className="d-flex justify-content-between">
-          <b>Caption transcript</b>
+          <b className="d-flex align-items-center gap-2">
+            <FileText size={16} className="text-purple-icon" />
+            <span>Caption transcript</span>
+          </b>
           <small className="muted">{segments.length} segments</small>
         </div>
         {segments.length ? (
@@ -854,12 +972,20 @@ export default function App() {
       </section>
 
       {busy && (
-        <div className="alert alert-info mt-3">
-          Processing: {busy}. Whisper / FFmpeg may take several minutes. Keep
-          this tab open.
+        <div className="alert alert-info mt-3 d-flex align-items-center gap-2 fade-in">
+          <Loader2 size={16} className="spin" />
+          <span>
+            Processing: <b>{busy}</b>. Running locally (Whisper / FFmpeg /
+            rembg) — keep this tab open.
+          </span>
         </div>
       )}
-      {error && <div className="alert alert-danger mt-3">{error}</div>}
+      {error && (
+        <div className="alert alert-danger mt-3 d-flex align-items-center gap-2 fade-in">
+          <AlertCircle size={16} />
+          <span>{error}</span>
+        </div>
+      )}
       <footer className="text-center muted small mt-4">
         Qadeer AI Studio · Your media stays local
       </footer>
